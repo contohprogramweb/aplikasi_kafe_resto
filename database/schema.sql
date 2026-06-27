@@ -31,6 +31,8 @@ CREATE TABLE `users` (
     `avatar` VARCHAR(255) DEFAULT NULL,
     `is_active` TINYINT(1) NOT NULL DEFAULT 1,
     `last_login` DATETIME DEFAULT NULL,
+    `reset_token` VARCHAR(255) DEFAULT NULL,
+    `reset_token_expires` DATETIME DEFAULT NULL,
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     `deleted_at` DATETIME DEFAULT NULL,
@@ -39,7 +41,8 @@ CREATE TABLE `users` (
     UNIQUE KEY `uk_users_email` (`email`),
     KEY `idx_users_role` (`role`),
     KEY `idx_users_is_active` (`is_active`),
-    KEY `idx_users_created_at` (`created_at`)
+    KEY `idx_users_created_at` (`created_at`),
+    KEY `idx_reset_token` (`reset_token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ================================================================

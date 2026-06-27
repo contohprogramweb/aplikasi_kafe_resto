@@ -309,6 +309,128 @@ class Auth_model extends CI_Model {
     }
     
     /**
+     * Generate reset token untuk forgot password
+     * 
+     * @param string $email Email user
+     * @return array ['success' => bool, 'token' => string|null, 'message' => string]
+     */
+    public function generate_reset_token($email) {
+        // Cari user berdasarkan email
+        $user = $this->db->where('email', $email)
+                         ->where('is_active', 1)
+                         ->get(self::TABLE_USERS, 1)
+                         ->row();
+        
+        if (!$user) {
+            // Return success tetap true untuk security (tidak memberitahu apakah email terdaftar)
+            return [
+                'success' => true,
+                'token' => null,
+                'message' => 'Jika email terdaftar, kami akan mengirimkan link reset password.'
+            ];
+        }
+        
+        // Generate secure token
+        $token = bin2hex(random_bytes(32));
+        $token_hash = hash('sha256', $token);
+        
+        // Set expired time (1 jam dari sekarang)
+        $expires_at = date('Y-m-d H:i:s', time() + 3600);
+        
+        // Simpan token ke database
+        $this->db->where('id', $user->id)
+                 ->update(self::TABLE_USERS, [
+                     'reset_token' => $token_hash,
+                     'reset_token_expires' => $expires_at
+                 ]);
+        
+        return [
+            'success' => true,
+            'token' => $token,
+            'user' => $user,
+            'message' => 'Reset token berhasil dibuat.'
+        ];
+    }
+    
+    /**
+     * Validate reset token
+     * 
+     * @param string $token Reset token
+     * @return object|null User object jika valid, null jika tidak
+     */
+    public function validate_reset_token($token) {
+        if (empty($token)) {
+            return null;
+        }
+        
+        $token_hash = hash('sha256', $token);
+        
+        // Cari user dengan token yang valid dan belum expired
+        $user = $this->db->where('reset_token', $token_hash)
+                         ->where('reset_token_expires >=', date('Y-m-d H:i:s'))
+                         ->where('is_active', 1)
+                         ->get(self::TABLE_USERS, 1)
+                         ->row();
+        
+        if (!$user) {
+            return null;
+        }
+        
+        return $user;
+    }
+    
+    /**
+     * Reset password user
+     * 
+     * @param int $user_id User ID
+     * @param string $new_password Password baru
+     * @return bool TRUE jika berhasil
+     */
+    public function reset_password($user_id, $new_password) {
+        $password_hash = password_hash($new_password, PASSWORD_BCRYPT);
+        
+        $this->db->where('id', $user_id)
+                 ->update(self::TABLE_USERS, [
+                     'password_hash' => $password_hash,
+                     'reset_token' => null,
+                     'reset_token_expires' => null,
+                     'updated_at' => date('Y-m-d H:i:s')
+                 ]);
+        
+        return $this->db->affected_rows() > 0;
+    }
+    
+    /**
+     * Clear reset token setelah digunakan atau expired
+     * 
+     * @param int $user_id User ID
+     * @return void
+     */
+    public function clear_reset_token($user_id) {
+        $this->db->where('id', $user_id)
+                 ->update(self::TABLE_USERS, [
+                     'reset_token' => null,
+                     'reset_token_expires' => null
+                 ]);
+    }
+    
+    /**
+     * Cleanup expired reset tokens
+     * 
+     * @return int Jumlah token yang dihapus
+     */
+    public function cleanup_expired_tokens() {
+        $this->db->where('reset_token_expires <', date('Y-m-d H:i:s'))
+                 ->where('reset_token IS NOT NULL')
+                 ->update(self::TABLE_USERS, [
+                     'reset_token' => null,
+                     'reset_token_expires' => null
+                 ]);
+        
+        return $this->db->affected_rows();
+    }
+    
+    /**
      * Get active sessions count untuk user tertentu
      * (Untuk monitoring concurrent login)
      * 

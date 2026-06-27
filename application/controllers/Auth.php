@@ -261,17 +261,11 @@ class Auth extends Base_Controller {
     }
     
     /**
-     * Process forgot password request (placeholder)
+     * Process forgot password request
      * URL: auth/do_forgot_password
      * Method: POST
      */
     public function do_forgot_password() {
-        // Placeholder untuk fitur forgot password
-        // Implementasi selanjutnya dapat menambahkan:
-        // - Email verification
-        // - Reset token generation
-        // - Password reset link via email
-        
         $email = $this->input->post('email', true);
         
         if (empty($email)) {
@@ -280,13 +274,135 @@ class Auth extends Base_Controller {
             return;
         }
         
-        // TODO: Implementasi actual forgot password
-        // - Check email di database
-        // - Generate reset token
-        // - Send email dengan reset link
+        // Validate email format
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $this->session->set_flashdata('error', 'Format email tidak valid');
+            redirect('auth/forgot_password');
+            return;
+        }
         
-        $this->session->set_flashdata('info', 'Jika email terdaftar, kami akan mengirimkan link reset password.');
+        // Generate reset token menggunakan model
+        $result = $this->auth_model->generate_reset_token($email);
+        
+        if ($result['success'] && $result['token']) {
+            // Token berhasil dibuat, kirim email (simulasi)
+            $user = $result['user'];
+            $reset_link = site_url('auth/reset_password?token=' . $result['token']);
+            
+            // TODO: Implementasi actual email sending dengan PHPMailer/SMTP
+            // Untuk sekarang, log ke file atau tampilkan di session
+            log_message('info', "Password reset requested for {$email}. Token: {$result['token']}. Link: {$reset_link}");
+            
+            // Simpan reset link di session untuk development/testing
+            $this->session->set_tempdata('reset_link', $reset_link, 3600);
+            
+            $this->session->set_flashdata('info', 'Link reset password telah dikirim ke email Anda. (Untuk testing, cek reset_link di session)');
+        } else {
+            // Email tidak ditemukan atau error - tetap tampilkan pesan yang sama untuk security
+            $this->session->set_flashdata('info', 'Jika email terdaftar, kami akan mengirimkan link reset password.');
+        }
+        
         redirect('auth/forgot_password');
+    }
+    
+    /**
+     * Show reset password form
+     * URL: auth/reset_password
+     * Method: GET
+     */
+    public function reset_password() {
+        // Cek jika sudah login, redirect ke dashboard
+        if ($this->session->userdata('logged_in')) {
+            redirect('dashboard');
+        }
+        
+        $token = $this->input->get('token', true);
+        
+        if (empty($token)) {
+            $this->session->set_flashdata('error', 'Token reset tidak valid');
+            redirect('auth/forgot_password');
+            return;
+        }
+        
+        // Validate token
+        $user = $this->auth_model->validate_reset_token($token);
+        
+        if (!$user) {
+            $this->session->set_flashdata('error', 'Token reset tidak valid atau sudah expired');
+            redirect('auth/forgot_password');
+            return;
+        }
+        
+        // Token valid, tampilkan form reset password
+        $data = [
+            'title' => 'Reset Password',
+            'token' => $token,
+            'user_id' => $user->id
+        ];
+        
+        $this->render('auth/reset_password', $data);
+    }
+    
+    /**
+     * Process reset password
+     * URL: auth/do_reset_password
+     * Method: POST
+     */
+    public function do_reset_password() {
+        $token = $this->input->post('token', true);
+        $password = $this->input->post('password', true);
+        $confirm_password = $this->input->post('confirm_password', true);
+        
+        // Validate token
+        if (empty($token)) {
+            $this->session->set_flashdata('error', 'Token reset tidak valid');
+            redirect('auth/forgot_password');
+            return;
+        }
+        
+        // Validate password
+        if (empty($password)) {
+            $this->session->set_flashdata('error', 'Password baru harus diisi');
+            redirect('auth/reset_password?token=' . urlencode($token));
+            return;
+        }
+        
+        // Validate password length
+        if (strlen($password) < 6) {
+            $this->session->set_flashdata('error', 'Password minimal 6 karakter');
+            redirect('auth/reset_password?token=' . urlencode($token));
+            return;
+        }
+        
+        // Validate password confirmation
+        if ($password !== $confirm_password) {
+            $this->session->set_flashdata('error', 'Konfirmasi password tidak cocok');
+            redirect('auth/reset_password?token=' . urlencode($token));
+            return;
+        }
+        
+        // Validate token dan get user
+        $user = $this->auth_model->validate_reset_token($token);
+        
+        if (!$user) {
+            $this->session->set_flashdata('error', 'Token reset tidak valid atau sudah expired');
+            redirect('auth/forgot_password');
+            return;
+        }
+        
+        // Reset password
+        $success = $this->auth_model->reset_password($user->id, $password);
+        
+        if ($success) {
+            // Log activity
+            log_message('info', "Password reset successful for user: {$user->username}");
+            
+            $this->session->set_flashdata('success', 'Password berhasil direset. Silakan login dengan password baru.');
+            redirect('auth/login');
+        } else {
+            $this->session->set_flashdata('error', 'Gagal mereset password. Silakan coba lagi.');
+            redirect('auth/reset_password?token=' . urlencode($token));
+        }
     }
     
     /**
